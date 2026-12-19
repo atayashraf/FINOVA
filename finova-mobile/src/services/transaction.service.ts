@@ -62,6 +62,34 @@ const transactionService = {
   },
 
   /**
+   * Edit an existing transaction
+   */
+  update: async (
+    id: string,
+    payload: CreateTransactionPayload
+  ): Promise<{ message: string; transaction: Transaction }> => {
+    const { data } = await api.put(`/transactions/${id}`, payload);
+    return data;
+  },
+
+  /**
+   * Download all transactions as CSV text
+   */
+  exportCsv: async (params?: {
+    type?: string;
+    startDate?: string;
+    endDate?: string;
+  }): Promise<string> => {
+    const { data } = await api.get<string>('/transactions/export', {
+      params,
+      responseType: 'text',
+      // Keep axios from trying to JSON-parse the CSV.
+      transformResponse: (raw) => raw,
+    });
+    return data;
+  },
+
+  /**
    * Delete a transaction by ID
    */
   delete: async (id: string): Promise<{ message: string }> => {

@@ -64,6 +64,28 @@ const typeDefs = `#graphql
     pages: Int!
   }
 
+  type BudgetItem {
+    category: String!
+    limit: Float
+    spent: Float!
+    remaining: Float
+    percent: Int
+  }
+
+  type BudgetTotals {
+    limit: Float!
+    spent: Float!
+    remaining: Float!
+    overBudgetCount: Int!
+  }
+
+  type BudgetOverview {
+    month: Int!
+    year: Int!
+    budgets: [BudgetItem!]!
+    totals: BudgetTotals!
+  }
+
   type DeleteResult {
     message: String!
   }
@@ -73,6 +95,8 @@ const typeDefs = `#graphql
     transactions(page: Int, limit: Int, type: String, category: String): TransactionList!
     summary(month: Int, year: Int): Summary!
     analytics(year: Int): Analytics!
+    budgets(month: Int, year: Int): BudgetOverview!
+    exportTransactionsCsv(type: String, startDate: String, endDate: String): String!
   }
 
   type Mutation {
@@ -85,7 +109,17 @@ const typeDefs = `#graphql
       note: String
       date: String
     ): Transaction!
+    updateTransaction(
+      id: ID!
+      type: String
+      amount: Float
+      category: String
+      note: String
+      date: String
+    ): Transaction!
     deleteTransaction(id: ID!): DeleteResult!
+    setBudget(category: String!, limit: Float!): BudgetItem!
+    deleteBudget(category: String!): DeleteResult!
     updateProfile(name: String, currency: String, biometricEnabled: Boolean): User!
   }
 `;

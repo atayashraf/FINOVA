@@ -7,8 +7,15 @@ import {
   TouchableOpacity,
   Switch,
   Alert,
+  Platform,
 } from 'react-native';
+import * as FileSystem from 'expo-file-system';
+import * as Sharing from 'expo-sharing';
+import transactionService from '../../services/transaction.service';
+import { useNavigation } from '@react-navigation/native';
+import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useAuth } from '../../context/AuthContext';
+import { RootStackParamList } from '../../types';
 import { useBiometric } from '../../hooks/useBiometric';
 import { useOfflineSync } from '../../hooks/useOfflineSync';
 import authService from '../../services/auth.service';
@@ -17,6 +24,8 @@ import { formatDate } from '../../utils/helpers';
 
 const ProfileScreen: React.FC = () => {
   const { user, logout, updateUser } = useAuth();
+  const navigation =
+    useNavigation<NativeStackNavigationProp<RootStackParamList>>();
   const {
     isBiometricAvailable,
     isBiometricEnabled,
@@ -26,6 +35,7 @@ const ProfileScreen: React.FC = () => {
   const { pendingCount, isSyncing, syncPendingTransactions, isOnline } =
     useOfflineSync();
 
+  const [isExporting, setIsExporting] = useState(false);
   const [selectedCurrency, setSelectedCurrency] = useState(
     user?.currency || 'USD'
   );
@@ -75,6 +85,50 @@ const ProfileScreen: React.FC = () => {
       },
     ]);
   }, [logout]);
+
+  // ─── Export CSV ─────────────────────────────────────────────────
+  // Downloads every transaction as a CSV file and opens the share sheet
+  // (save to Files/Drive, email, open in Sheets/Excel, ...).
+  const handleExport = useCallback(async () => {
+    if (!isOnline) {
+      Alert.alert('Offline', 'You need an internet connection to export.');
+      return;
+    }
+    try {
+      setIsExporting(true);
+      const csv = await transactionService.exportCsv();
+      const filename = `finova-transactions-${new Date().toISOString().slice(0, 10)}.csv`;
+
+      if (Platform.OS === 'web') {
+        const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = filename;
+        link.click();
+        URL.revokeObjectURL(url);
+        return;
+      }
+
+      const uri = `${FileSystem.cacheDirectory}${filename}`;
+      await FileSystem.writeAsStringAsync(uri, csv, {
+        encoding: FileSystem.EncodingType.UTF8,
+      });
+
+      if (await Sharing.isAvailableAsync()) {
+        await Sharing.shareAsync(uri, {
+          mimeType: 'text/csv',
+          dialogTitle: 'Export transactions',
+          UTI: 'public.comma-separated-values-text',
+        });
+      } else {
+        Alert.alert('Exported', `Saved to ${uri}`);
+      }
+    } catch (error: any) {
+      Alert.alert('Export failed', error.message || 'Could not export transactions');
+    } finally {
+      setIsExporting(false);
+    }
+  }, [isOnline]);
 
   // ─── Manual Sync ────────────────────────────────────────────────
   const handleSync = useCallback(() => {
@@ -174,6 +228,40 @@ const ProfileScreen: React.FC = () => {
         </View>
       </View>
 
+      {/* ─── Money Section ───────────────────────────────────────────── */}
+      <View style={styles.section}>
+        <Text style={styles.sectionTitle}>Money</Text>
+
+        <TouchableOpacity
+          style={styles.settingRow}
+          onPress={() => navigation.navigate('Budgets')}
+        >
+          <View style={styles.settingInfo}>
+            <Text style={styles.settingLabel}>Budgets</Text>
+            <Text style={styles.settingDescription}>
+              Set monthly spending limits per category
+            </Text>
+          </View>
+          <Text style={styles.settingDescription}>›</Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          style={styles.settingRow}
+          onPress={handleExport}
+          disabled={isExporting}
+        >
+          <View style={styles.settingInfo}>
+            <Text style={styles.settingLabel}>Export Transactions</Text>
+            <Text style={styles.settingDescription}>
+              {isExporting
+                ? 'Preparing CSV…'
+                : 'Download all transactions as a CSV spreadsheet'}
+            </Text>
+          </View>
+          <Text style={styles.settingDescription}>›</Text>
+        </TouchableOpacity>
+      </View>
+
       {/* ─── Data Section ───────────────────────────────────────────── */}
       <View style={styles.section}>
         <Text style={styles.sectionTitle}>Data</Text>
@@ -208,6 +296,23 @@ const ProfileScreen: React.FC = () => {
             </Text>
           </View>
         </View>
+      </View>
+
+      {/* ─── Web3 ───────────────────────────────────────────────────── */}
+      <View style={styles.section}>
+        <Text style={styles.sectionTitle}>Web3</Text>
+        <TouchableOpacity
+          style={styles.settingRow}
+          onPress={() => navigation.navigate('Web3')}
+        >
+          <View style={styles.settingInfo}>
+            <Text style={styles.settingLabel}>Ethereum Wallet</Text>
+            <Text style={styles.settingDescription}>
+              Create a Sepolia testnet wallet and send test ETH
+            </Text>
+          </View>
+          <Text style={styles.settingDescription}>›</Text>
+        </TouchableOpacity>
       </View>
 
       {/* ─── Logout ─────────────────────────────────────────────────── */}

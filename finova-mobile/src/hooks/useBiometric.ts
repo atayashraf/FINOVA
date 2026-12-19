@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import * as LocalAuthentication from 'expo-local-authentication';
-import * as SecureStore from 'expo-secure-store';
+import SecureStore from '../services/secureStorage';
 import { STORAGE_KEYS } from '../constants';
 
 /**

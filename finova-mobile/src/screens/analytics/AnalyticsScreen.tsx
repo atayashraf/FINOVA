@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useCallback, useMemo, useRef } from 'react';
 import {
   View,
   Text,
@@ -13,6 +13,8 @@ import { COLORS, SIZES, MONTH_NAMES } from '../../constants';
 import { Analytics, CategoryData } from '../../types';
 import { formatCurrency, getCategoryColor } from '../../utils/helpers';
 import { DashboardSkeleton } from '../../components/SkeletonLoader';
+import { useAuth } from '../../context/AuthContext';
+import { useFocusEffect } from '@react-navigation/native';
 
 const screenWidth = Dimensions.get('window').width;
 
@@ -20,8 +22,11 @@ const AnalyticsScreen: React.FC = () => {
   const [analytics, setAnalytics] = useState<Analytics | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const analyticsLoaded = useRef(false);
+  const { user } = useAuth();
+  const currency = user?.currency || 'USD';
 
-  const fetchAnalytics = async (refresh = false) => {
+  const fetchAnalytics = useCallback(async (refresh = false) => {
     try {
       if (refresh) setIsRefreshing(true);
       else setIsLoading(true);
@@ -34,11 +39,15 @@ const AnalyticsScreen: React.FC = () => {
       setIsLoading(false);
       setIsRefreshing(false);
     }
-  };
-
-  useEffect(() => {
-    fetchAnalytics();
   }, []);
+
+  // Reload whenever the tab is shown, so newly added transactions appear.
+  useFocusEffect(
+    useCallback(() => {
+      fetchAnalytics(analyticsLoaded.current);
+      analyticsLoaded.current = true;
+    }, [fetchAnalytics])
+  );
 
   // ─── Monthly Bar Chart Data (Memoized) ──────────────────────────
   const barChartData = useMemo(() => {
@@ -223,7 +232,7 @@ const AnalyticsScreen: React.FC = () => {
                   </View>
                 </View>
                 <Text style={styles.categoryAmount}>
-                  {formatCurrency(cat.total)}
+                  {formatCurrency(cat.total, currency)}
                 </Text>
               </View>
             ))}

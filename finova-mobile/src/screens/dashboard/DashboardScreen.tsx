@@ -1,4 +1,6 @@
-import React, { useMemo, useCallback } from 'react';
+import React, { useMemo, useCallback, useState } from 'react';
+import { useFocusEffect } from '@react-navigation/native';
+import budgetService from '../../services/budget.service';
 import {
   View,
   Text,
@@ -20,7 +22,7 @@ import {
 import TransactionItem from '../../components/TransactionItem';
 import { DashboardSkeleton } from '../../components/SkeletonLoader';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { RootStackParamList } from '../../types';
+import { RootStackParamList, BudgetItem } from '../../types';
 
 type DashboardScreenProps = {
   navigation: NativeStackNavigationProp<RootStackParamList>;
@@ -40,6 +42,23 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
   } = useTransactions();
 
   const currency = user?.currency || 'USD';
+
+  // ─── Budget alerts (categories at/over 80% this month) ─────────
+  const [budgetAlerts, setBudgetAlerts] = useState<BudgetItem[]>([]);
+  useFocusEffect(
+    useCallback(() => {
+      budgetService
+        .getAll()
+        .then(({ budgets }) =>
+          setBudgetAlerts(
+            budgets
+              .filter((b) => b.percent !== null && b.percent >= 80)
+              .sort((a, b) => (b.percent ?? 0) - (a.percent ?? 0))
+          )
+        )
+        .catch(() => setBudgetAlerts([]));
+    }, [])
+  );
 
   // ─── Chart Data (Memoized) ──────────────────────────────────────
   const chartData = useMemo(() => {
@@ -122,6 +141,28 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
         </View>
       </View>
 
+      {/* ─── Budget Alerts ──────────────────────────────────────────── */}
+      {budgetAlerts.length > 0 && (
+        <TouchableOpacity
+          style={styles.budgetAlert}
+          onPress={() => navigation.navigate('Budgets')}
+          activeOpacity={0.8}
+        >
+          <Text style={styles.budgetAlertTitle}>
+            {budgetAlerts.some((b) => (b.percent ?? 0) > 100)
+              ? '⚠️ Over budget'
+              : '⚠️ Close to budget limit'}
+          </Text>
+          {budgetAlerts.slice(0, 3).map((b) => (
+            <Text key={b.category} style={styles.budgetAlertText}>
+              {b.category}: {formatCurrency(b.spent, currency)} of{' '}
+              {formatCurrency(b.limit ?? 0, currency)} ({b.percent}%)
+            </Text>
+          ))}
+          <Text style={styles.budgetAlertLink}>View budgets →</Text>
+        </TouchableOpacity>
+      )}
+
       {/* ─── Spending Overview Chart ────────────────────────────────── */}
       <View style={styles.section}>
         <Text style={styles.sectionTitle}>Spending Overview</Text>
@@ -182,6 +223,7 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
               transaction={transaction}
               currency={currency}
               onDelete={handleDeleteTransaction}
+              onPress={(t) => navigation.navigate('AddTransaction', { transaction: t })}
             />
           ))
         )}
@@ -202,6 +244,32 @@ const DashboardScreen: React.FC<DashboardScreenProps> = ({ navigation }) => {
 };
 
 const styles = StyleSheet.create({
+  budgetAlert: {
+    marginHorizontal: SIZES.padding,
+    marginTop: SIZES.padding,
+    padding: SIZES.padding,
+    borderRadius: SIZES.radius,
+    backgroundColor: '#FFF4E5',
+    borderLeftWidth: 4,
+    borderLeftColor: COLORS.warning,
+  },
+  budgetAlertTitle: {
+    fontSize: SIZES.base,
+    fontWeight: '700',
+    color: COLORS.text,
+    marginBottom: 4,
+  },
+  budgetAlertText: {
+    fontSize: SIZES.sm,
+    color: COLORS.textSecondary,
+    marginTop: 2,
+  },
+  budgetAlertLink: {
+    fontSize: SIZES.sm,
+    fontWeight: '600',
+    color: COLORS.primary,
+    marginTop: 8,
+  },
   container: {
     flex: 1,
     backgroundColor: COLORS.background,

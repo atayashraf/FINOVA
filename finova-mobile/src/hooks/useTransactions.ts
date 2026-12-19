@@ -1,4 +1,5 @@
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useCallback, useMemo, useRef } from 'react';
+import { useFocusEffect } from '@react-navigation/native';
 import transactionService from '../services/transaction.service';
 import { Transaction, Summary, TransactionListResponse } from '../types';
 
@@ -21,10 +22,15 @@ export const useTransactions = () => {
 
   // ─── Fetch Transactions ──────────────────────────────────────────
   const fetchTransactions = useCallback(
-    async (pageNum: number = 1, refresh: boolean = false) => {
+    async (
+      pageNum: number = 1,
+      refresh: boolean = false,
+      silent: boolean = false
+    ) => {
       try {
+        // `silent` refetches in the background without spinners/skeletons.
         if (refresh) setIsRefreshing(true);
-        else setIsLoading(true);
+        else if (!silent) setIsLoading(true);
         setError(null);
 
         const response: TransactionListResponse =
@@ -94,11 +100,17 @@ export const useTransactions = () => {
     [transactions]
   );
 
-  // ─── Initial Load ───────────────────────────────────────────────
-  useEffect(() => {
-    fetchTransactions(1);
-    fetchSummary();
-  }, [fetchTransactions, fetchSummary]);
+  // ─── Load on focus ──────────────────────────────────────────────
+  // First focus shows the skeleton; later focuses (e.g. returning from
+  // AddTransaction) refresh silently so new entries appear immediately.
+  const hasLoaded = useRef(false);
+  useFocusEffect(
+    useCallback(() => {
+      fetchTransactions(1, false, hasLoaded.current);
+      fetchSummary();
+      hasLoaded.current = true;
+    }, [fetchTransactions, fetchSummary])
+  );
 
   return {
     transactions,

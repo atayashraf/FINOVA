@@ -6,11 +6,12 @@ import React, {
   useCallback,
   ReactNode,
 } from 'react';
-import * as SecureStore from 'expo-secure-store';
+import SecureStore from '../services/secureStorage';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { User, LoginPayload, RegisterPayload } from '../types';
 import { STORAGE_KEYS } from '../constants';
 import authService from '../services/auth.service';
+import { setUnauthorizedHandler } from '../services/api';
 
 // ─── Context Shape ─────────────────────────────────────────────────
 interface AuthContextType {
@@ -96,6 +97,16 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({
     await AsyncStorage.removeItem(STORAGE_KEYS.USER_DATA);
     setToken(null);
     setUser(null);
+  }, []);
+
+  // ─── Logout on any 401 (expired / revoked token) ─────────────────
+  useEffect(() => {
+    setUnauthorizedHandler(() => {
+      AsyncStorage.removeItem(STORAGE_KEYS.USER_DATA);
+      setToken(null);
+      setUser(null);
+    });
+    return () => setUnauthorizedHandler(null);
   }, []);
 
   // ─── Update User ───────────────────────────────────────────────

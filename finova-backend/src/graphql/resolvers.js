@@ -1,215 +1,144 @@
-const jwt = require('jsonwebtoken');
+const { GraphQLError } = require('graphql');
 const User = require('../models/User');
-const Transaction = require('../models/Transaction');
-
-const generateToken = (userId) => {
-  return jwt.sign({ id: userId }, process.env.JWT_SECRET, {
-    expiresIn: process.env.JWT_EXPIRES_IN || '7d',
-  });
-};
+const { generateToken } = require('../utils/token');
+const service = require('../services/transaction.service');
+const budgetService = require('../services/budget.service');
 
 const requireAuth = (user) => {
-  if (!user) throw new Error('Authentication required');
+  if (!user) {
+    throw new GraphQLError('Authentication required', {
+      extensions: { code: 'UNAUTHENTICATED' },
+    });
+  }
   return user;
 };
 
+const badInput = (message) =>
+  new GraphQLError(message, { extensions: { code: 'BAD_USER_INPUT' } });
+
+/** Normalise Date values to ISO strings for the String fields in the schema. */
+const toISO = (value) => (value ? new Date(value).toISOString() : null);
+
 const resolvers = {
+  // `.lean()` documents have `_id` but no `id` virtual, and dates are Date objects.
+  Transaction: {
+    id: (t) => String(t._id ?? t.id),
+    userId: (t) => String(t.userId),
+    date: (t) => toISO(t.date),
+    createdAt: (t) => toISO(t.createdAt),
+  },
+  User: {
+    id: (u) => String(u._id ?? u.id),
+    createdAt: (u) => toISO(u.createdAt),
+  },
+
   Query: {
-    me: async (_, __, { user }) => {
+    me: (_, __, { user }) => requireAuth(user),
+
+    transactions: async (_, args, { user }) => {
       requireAuth(user);
-      return user;
-    },
-
-    transactions: async (_, { page = 1, limit = 20, type, category }, { user }) => {
-      requireAuth(user);
-
-      const query = { userId: user._id };
-      if (type) query.type = type;
-      if (category) query.category = category;
-
-      const skip = (page - 1) * limit;
-
-      const [transactions, total] = await Promise.all([
-        Transaction.find(query)
-          .sort({ date: -1 })
-          .skip(skip)
-          .limit(limit)
-          .lean(),
-        Transaction.countDocuments(query),
-      ]);
-
+      const { transactions, pagination } = await service.listTransactions(user._id, args);
       return {
         transactions,
-        total,
-        page,
-        pages: Math.ceil(total / limit),
+        total: pagination.total,
+        page: pagination.page,
+        pages: pagination.pages,
       };
     },
 
-    summary: async (_, { month, year }, { user }) => {
+    summary: (_, args, { user }) => {
       requireAuth(user);
-
-      const matchStage = { userId: user._id };
-
-      if (month && year) {
-        const startDate = new Date(year, month - 1, 1);
-        const endDate = new Date(year, month, 0, 23, 59, 59);
-        matchStage.date = { $gte: startDate, $lte: endDate };
-      }
-
-      const summary = await Transaction.aggregate([
-        { $match: matchStage },
-        { $group: { _id: '$type', total: { $sum: '$amount' }, count: { $sum: 1 } } },
-      ]);
-
-      const income = summary.find((s) => s._id === 'income');
-      const expense = summary.find((s) => s._id === 'expense');
-      const totalIncome = income ? income.total : 0;
-      const totalExpense = expense ? expense.total : 0;
-
-      return {
-        totalIncome,
-        totalExpense,
-        balance: totalIncome - totalExpense,
-        transactionCount: (income?.count || 0) + (expense?.count || 0),
-      };
+      return service.getSummary(user._id, args);
     },
 
-    analytics: async (_, { year }, { user }) => {
+    analytics: (_, { year }, { user }) => {
       requireAuth(user);
+      return service.getAnalytics(user._id, year);
+    },
 
-      const targetYear = year || new Date().getFullYear();
+    budgets: (_, args, { user }) => {
+      requireAuth(user);
+      return budgetService.getBudgets(user._id, args);
+    },
 
-      const monthlyData = await Transaction.aggregate([
-        {
-          $match: {
-            userId: user._id,
-            date: {
-              $gte: new Date(targetYear, 0, 1),
-              $lte: new Date(targetYear, 11, 31, 23, 59, 59),
-            },
-          },
-        },
-        {
-          $group: {
-            _id: { month: { $month: '$date' }, type: '$type' },
-            total: { $sum: '$amount' },
-          },
-        },
-      ]);
-
-      const categoryData = await Transaction.aggregate([
-        {
-          $match: {
-            userId: user._id,
-            date: {
-              $gte: new Date(targetYear, 0, 1),
-              $lte: new Date(targetYear, 11, 31, 23, 59, 59),
-            },
-          },
-        },
-        {
-          $group: {
-            _id: { category: '$category', type: '$type' },
-            total: { $sum: '$amount' },
-            count: { $sum: 1 },
-          },
-        },
-        { $sort: { total: -1 } },
-      ]);
-
-      const months = Array.from({ length: 12 }, (_, i) => ({
-        month: i + 1,
-        income: 0,
-        expense: 0,
-      }));
-
-      monthlyData.forEach((item) => {
-        const m = months[item._id.month - 1];
-        if (item._id.type === 'income') m.income = item.total;
-        if (item._id.type === 'expense') m.expense = item.total;
-      });
-
-      const categories = categoryData.map((item) => ({
-        category: item._id.category,
-        type: item._id.type,
-        total: item.total,
-        count: item.count,
-      }));
-
-      const currentMonth = new Date().getMonth();
-      const thisMonth = months[currentMonth];
-      const lastMonth = currentMonth > 0 ? months[currentMonth - 1] : null;
-
-      let spendingChange = null;
-      if (lastMonth && lastMonth.expense > 0) {
-        spendingChange = Math.round(
-          ((thisMonth.expense - lastMonth.expense) / lastMonth.expense) * 100
-        );
-      }
-
-      return {
-        year: targetYear,
-        monthly: months,
-        categories,
-        insights: {
-          spendingChange,
-          message: spendingChange
-            ? spendingChange > 0
-              ? `You spent ${spendingChange}% more than last month.`
-              : `You spent ${Math.abs(spendingChange)}% less than last month.`
-            : 'Not enough data for comparison.',
-        },
-      };
+    exportTransactionsCsv: (_, args, { user }) => {
+      requireAuth(user);
+      return service.exportCsv(user._id, args);
     },
   },
 
   Mutation: {
     register: async (_, { name, email, password }) => {
       const existingUser = await User.findOne({ email: email.toLowerCase() });
-      if (existingUser) throw new Error('Email already registered');
+      if (existingUser) throw badInput('Email already registered');
 
-      const user = await User.create({ name, email, password });
-      const token = generateToken(user._id);
-
-      return { token, user, message: 'Registration successful' };
+      try {
+        const user = await User.create({ name, email, password });
+        return { token: generateToken(user._id), user, message: 'Registration successful' };
+      } catch (error) {
+        if (error.code === 11000) throw badInput('Email already registered');
+        if (error.name === 'ValidationError') throw badInput(error.message);
+        throw error;
+      }
     },
 
     login: async (_, { email, password }) => {
       const user = await User.findOne({ email: email.toLowerCase() }).select('+password');
-      if (!user) throw new Error('Invalid email or password');
-
-      const isMatch = await user.comparePassword(password);
-      if (!isMatch) throw new Error('Invalid email or password');
-
-      const token = generateToken(user._id);
-      return { token, user, message: 'Login successful' };
+      if (!user || !(await user.comparePassword(password))) {
+        throw new GraphQLError('Invalid email or password', {
+          extensions: { code: 'UNAUTHENTICATED' },
+        });
+      }
+      return { token: generateToken(user._id), user, message: 'Login successful' };
     },
 
-    createTransaction: async (_, { type, amount, category, note, date }, { user }) => {
+    createTransaction: async (_, args, { user }) => {
       requireAuth(user);
+      try {
+        return await service.createTransaction(user._id, args);
+      } catch (error) {
+        if (error.name === 'ValidationError') throw badInput(error.message);
+        throw error;
+      }
+    },
 
-      const transaction = await Transaction.create({
-        userId: user._id,
-        type,
-        amount,
-        category,
-        note: note || '',
-        date: date ? new Date(date) : new Date(),
-      });
+    updateTransaction: async (_, { id, ...fields }, { user }) => {
+      requireAuth(user);
+      if (fields.amount !== undefined && !(fields.amount > 0)) {
+        throw badInput('Amount must be a positive number');
+      }
+      try {
+        const transaction = await service.updateTransaction(user._id, id, fields);
+        if (!transaction) throw badInput('Transaction not found');
+        return transaction;
+      } catch (error) {
+        if (error.name === 'ValidationError') throw badInput(error.message);
+        throw error;
+      }
+    },
 
-      return transaction;
+    setBudget: async (_, { category, limit }, { user }) => {
+      requireAuth(user);
+      if (!budgetService.EXPENSE_CATEGORIES.includes(category)) {
+        throw badInput('Invalid expense category');
+      }
+      if (!(limit > 0)) throw badInput('Limit must be a positive number');
+      await budgetService.setBudget(user._id, category, limit);
+      const { budgets } = await budgetService.getBudgets(user._id);
+      return budgets.find((b) => b.category === category);
+    },
+
+    deleteBudget: async (_, { category }, { user }) => {
+      requireAuth(user);
+      const removed = await budgetService.deleteBudget(user._id, category);
+      if (!removed) throw badInput('Budget not found');
+      return { message: 'Budget removed' };
     },
 
     deleteTransaction: async (_, { id }, { user }) => {
       requireAuth(user);
-
-      const transaction = await Transaction.findOneAndDelete({
-        _id: id,
-        userId: user._id,
-      });
-
-      if (!transaction) throw new Error('Transaction not found');
+      const transaction = await service.deleteTransaction(user._id, id);
+      if (!transaction) throw badInput('Transaction not found');
       return { message: 'Transaction deleted successfully' };
     },
 
@@ -222,12 +151,15 @@ const resolvers = {
         if (args[field] !== undefined) updates[field] = args[field];
       });
 
-      const updatedUser = await User.findByIdAndUpdate(user._id, updates, {
-        new: true,
-        runValidators: true,
-      });
-
-      return updatedUser;
+      try {
+        return await User.findByIdAndUpdate(user._id, updates, {
+          new: true,
+          runValidators: true,
+        });
+      } catch (error) {
+        if (error.name === 'ValidationError') throw badInput(error.message);
+        throw error;
+      }
     },
   },
 };

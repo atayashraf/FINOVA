@@ -28,6 +28,7 @@ const setupGraphQL = async (app) => {
     typeDefs,
     resolvers,
     introspection: process.env.NODE_ENV === 'development',
+    includeStacktraceInErrorResponses: process.env.NODE_ENV === 'development',
   });
 
   await server.start();
