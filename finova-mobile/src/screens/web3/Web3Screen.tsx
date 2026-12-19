@@ -30,7 +30,7 @@ const Web3Screen: React.FC = () => {
   const [txHash, setTxHash] = useState('');
 
   // Using Sepolia testnet
-  const TESTNET_RPC = 'https://rpc.sepolia.org';
+  const TESTNET_RPC = 'https://ethereum-sepolia-rpc.publicnode.com';
   const EXPLORER_URL = 'https://sepolia.etherscan.io';
 
   // ─── Create New Wallet ──────────────────────────────────────────

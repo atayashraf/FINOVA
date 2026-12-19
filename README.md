@@ -23,7 +23,9 @@
 
 ### Core
 - **Secure Authentication** — JWT + bcrypt password hashing
-- **Transaction Management** — Add, delete, filter income & expenses
+- **Transaction Management** — Add, edit (tap), delete (long-press), filter income & expenses
+- **Budgets** — Monthly spending limit per category, progress bars, over-budget alerts on the dashboard
+- **CSV Export** — Download all transactions as a spreadsheet via the share sheet
 - **Dashboard** — Total balance, income, expense summaries
 - **Charts & Analytics** — Monthly spending charts, category breakdown, insights
 - **REST API** — Full CRUD with pagination and filtering
@@ -134,7 +136,12 @@ The server starts on `http://localhost:5000`.
 | GET    | /api/transactions        | List transactions    |
 | GET    | /api/transactions/summary| Financial summary    |
 | GET    | /api/transactions/analytics| Analytics data     |
+| PUT    | /api/transactions/:id    | Edit transaction     |
 | DELETE | /api/transactions/:id    | Delete transaction   |
+| GET    | /api/transactions/export | Download CSV         |
+| GET    | /api/budgets             | Budgets + spending this month |
+| PUT    | /api/budgets/:category   | Set a category limit |
+| DELETE | /api/budgets/:category   | Remove a category limit |
 
 **GraphQL** is available at `http://localhost:5000/graphql`.
 

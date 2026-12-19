@@ -20,6 +20,7 @@ import ProfileScreen from '../screens/profile/ProfileScreen';
 
 // Web3 Screen
 import Web3Screen from '../screens/web3/Web3Screen';
+import BudgetsScreen from '../screens/budgets/BudgetsScreen';
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
 const Tab = createBottomTabNavigator<MainTabParamList>();
@@ -147,6 +148,26 @@ const AppNavigator: React.FC = () => {
                 },
                 animation: 'slide_from_bottom',
                 presentation: 'modal',
+              }}
+            />
+            <Stack.Screen
+              name="Budgets"
+              component={BudgetsScreen}
+              options={{
+                headerShown: true,
+                title: 'Budgets',
+                headerStyle: { backgroundColor: COLORS.white },
+                headerTitleStyle: { fontWeight: '700', color: COLORS.text },
+              }}
+            />
+            <Stack.Screen
+              name="Web3"
+              component={Web3Screen}
+              options={{
+                headerShown: true,
+                title: 'Web3 Wallet',
+                headerStyle: { backgroundColor: COLORS.white },
+                headerTitleStyle: { fontWeight: '700', color: COLORS.text },
               }}
             />
           </>

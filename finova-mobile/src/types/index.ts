@@ -94,13 +94,37 @@ export interface Analytics {
   insights: Insights;
 }
 
+// ─── Budgets ───────────────────────────────────────────────────────
+export interface BudgetItem {
+  category: string;
+  limit: number | null;
+  spent: number;
+  remaining: number | null;
+  percent: number | null;
+}
+
+export interface BudgetOverview {
+  month: number;
+  year: number;
+  budgets: BudgetItem[];
+  totals: {
+    limit: number;
+    spent: number;
+    remaining: number;
+    overBudgetCount: number;
+  };
+}
+
 // ─── Navigation ────────────────────────────────────────────────────
 export type RootStackParamList = {
   Splash: undefined;
   Login: undefined;
   Register: undefined;
   Main: undefined;
-  AddTransaction: undefined;
+  // Pass a transaction to open the form in edit mode.
+  AddTransaction: { transaction?: Transaction } | undefined;
+  Web3: undefined;
+  Budgets: undefined;
 };
 
 export type MainTabParamList = {

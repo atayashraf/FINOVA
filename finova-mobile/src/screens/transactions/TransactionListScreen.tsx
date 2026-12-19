@@ -47,15 +47,22 @@ const TransactionListScreen: React.FC<TransactionListScreenProps> = ({
     [deleteTransaction]
   );
 
+  const handleEdit = useCallback(
+    (transaction: Transaction) =>
+      navigation.navigate('AddTransaction', { transaction }),
+    [navigation]
+  );
+
   const renderItem = useCallback(
     ({ item }: { item: Transaction }) => (
       <TransactionItem
         transaction={item}
         currency={currency}
         onDelete={handleDelete}
+        onPress={handleEdit}
       />
     ),
-    [currency, handleDelete]
+    [currency, handleDelete, handleEdit]
   );
 
   const keyExtractor = useCallback(

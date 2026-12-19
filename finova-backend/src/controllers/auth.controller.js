@@ -1,14 +1,5 @@
-const jwt = require('jsonwebtoken');
 const User = require('../models/User');
-
-/**
- * Generate JWT token
- */
-const generateToken = (userId) => {
-  return jwt.sign({ id: userId }, process.env.JWT_SECRET, {
-    expiresIn: process.env.JWT_EXPIRES_IN || '7d',
-  });
-};
+const { generateToken } = require('../utils/token');
 
 /**
  * @route   POST /api/auth/register
@@ -40,6 +31,13 @@ const register = async (req, res) => {
       },
     });
   } catch (error) {
+    // Two concurrent sign-ups can both pass the findOne check above.
+    if (error.code === 11000) {
+      return res.status(400).json({ error: 'Email already registered' });
+    }
+    if (error.name === 'ValidationError') {
+      return res.status(400).json({ error: error.message });
+    }
     console.error('Register error:', error);
     res.status(500).json({ error: 'Registration failed. Please try again.' });
   }

@@ -8,12 +8,14 @@ interface TransactionItemProps {
   transaction: Transaction;
   currency?: string;
   onDelete?: (id: string) => void;
+  onPress?: (transaction: Transaction) => void;
 }
 
 const TransactionItem: React.FC<TransactionItemProps> = ({
   transaction,
   currency = 'USD',
   onDelete,
+  onPress,
 }) => {
   const isIncome = transaction.type === 'income';
 
@@ -35,7 +37,9 @@ const TransactionItem: React.FC<TransactionItemProps> = ({
   return (
     <TouchableOpacity
       style={styles.container}
+      onPress={onPress ? () => onPress(transaction) : undefined}
       onLongPress={handleDelete}
+      accessibilityHint="Tap to edit, long-press to delete"
       activeOpacity={0.7}
     >
       <View

@@ -1,4 +1,4 @@
-import React, { useState, useCallback } from 'react';
+import React, { useState, useCallback, useLayoutEffect } from 'react';
 import {
   View,
   Text,
@@ -13,23 +13,39 @@ import {
 import { useForm, Controller } from 'react-hook-form';
 import { yupResolver } from '@hookform/resolvers/yup';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import { RouteProp } from '@react-navigation/native';
 import transactionService from '../../services/transaction.service';
 import { useOfflineSync } from '../../hooks/useOfflineSync';
 import { transactionSchema } from '../../utils/validation';
-import { COLORS, SIZES, CATEGORIES } from '../../constants';
+import { COLORS, SIZES, CATEGORIES, CURRENCY_SYMBOLS } from '../../constants';
+import { useAuth } from '../../context/AuthContext';
 import { RootStackParamList, CreateTransactionPayload, TransactionType } from '../../types';
 import LoadingSpinner from '../../components/LoadingSpinner';
 
 type AddTransactionScreenProps = {
   navigation: NativeStackNavigationProp<RootStackParamList, 'AddTransaction'>;
+  route: RouteProp<RootStackParamList, 'AddTransaction'>;
 };
 
 const AddTransactionScreen: React.FC<AddTransactionScreenProps> = ({
   navigation,
+  route,
 }) => {
-  const [selectedType, setSelectedType] = useState<TransactionType>('expense');
+  // When a transaction is passed in, this screen edits it instead of adding.
+  const editing = route.params?.transaction;
+  const isEditing = !!editing;
+
+  const [selectedType, setSelectedType] = useState<TransactionType>(
+    editing?.type ?? 'expense'
+  );
   const [isLoading, setIsLoading] = useState(false);
+  // Keep the raw text so partial input like "12." or "0.0" isn't lost.
+  const [amountText, setAmountText] = useState(
+    editing ? String(editing.amount) : ''
+  );
   const { isOnline, saveOffline } = useOfflineSync();
+  const { user } = useAuth();
+  const currencySymbol = CURRENCY_SYMBOLS[user?.currency || 'USD'] || '$';
 
   const {
     control,
@@ -40,12 +56,18 @@ const AddTransactionScreen: React.FC<AddTransactionScreenProps> = ({
   } = useForm<CreateTransactionPayload>({
     resolver: yupResolver(transactionSchema) as any,
     defaultValues: {
-      type: 'expense',
-      amount: 0,
-      category: '',
-      note: '',
+      type: editing?.type ?? 'expense',
+      amount: editing?.amount ?? 0,
+      category: editing?.category ?? '',
+      note: editing?.note ?? '',
     },
   });
+
+  useLayoutEffect(() => {
+    navigation.setOptions({
+      title: isEditing ? 'Edit Transaction' : 'Add Transaction',
+    });
+  }, [navigation, isEditing]);
 
   const watchCategory = watch('category');
 
@@ -65,8 +87,27 @@ const AddTransactionScreen: React.FC<AddTransactionScreenProps> = ({
     try {
       setIsLoading(true);
 
+      if (isEditing) {
+        if (!isOnline) {
+          Alert.alert('Offline', 'You need an internet connection to edit a transaction.');
+          return;
+        }
+        // Keep the original date; only the edited fields change.
+        await transactionService.update(editing._id, {
+          ...data,
+          date: editing.date,
+        });
+        Alert.alert('Saved', 'Transaction updated.', [
+          { text: 'OK', onPress: () => navigation.goBack() },
+        ]);
+        return;
+      }
+
+      // Record when the user entered it, not when it eventually syncs.
+      const payload = { ...data, date: new Date().toISOString() };
+
       if (!isOnline) {
-        const saved = await saveOffline(data);
+        const saved = await saveOffline(payload);
         if (saved) {
           Alert.alert(
             'Saved Offline',
@@ -77,16 +118,16 @@ const AddTransactionScreen: React.FC<AddTransactionScreenProps> = ({
         return;
       }
 
-      await transactionService.create({
-        ...data,
-        date: new Date().toISOString(),
-      });
+      await transactionService.create(payload);
 
       Alert.alert('Success', 'Transaction added successfully!', [
         { text: 'OK', onPress: () => navigation.goBack() },
       ]);
     } catch (error: any) {
-      Alert.alert('Error', error.message || 'Failed to add transaction');
+      Alert.alert(
+        'Error',
+        error.message || (isEditing ? 'Failed to save changes' : 'Failed to add transaction')
+      );
     } finally {
       setIsLoading(false);
     }
@@ -106,7 +147,9 @@ const AddTransactionScreen: React.FC<AddTransactionScreenProps> = ({
         {!isOnline && (
           <View style={styles.offlineBanner}>
             <Text style={styles.offlineBannerText}>
-              📡 You're offline. Transaction will be saved locally.
+              {isEditing
+                ? "📡 You're offline. Reconnect to save changes."
+                : "📡 You're offline. Transaction will be saved locally."}
             </Text>
           </View>
         )}
@@ -149,18 +192,25 @@ const AddTransactionScreen: React.FC<AddTransactionScreenProps> = ({
 
         {/* Amount Input */}
         <View style={styles.amountContainer}>
-          <Text style={styles.currencySymbol}>$</Text>
+          <Text style={styles.currencySymbol}>{currencySymbol}</Text>
           <Controller
             control={control}
             name="amount"
-            render={({ field: { onChange, value } }) => (
+            render={({ field: { onChange } }) => (
               <TextInput
                 style={styles.amountInput}
                 placeholder="0.00"
                 placeholderTextColor={COLORS.textLight}
                 keyboardType="decimal-pad"
-                onChangeText={(text) => onChange(parseFloat(text) || 0)}
-                value={value ? String(value) : ''}
+                onChangeText={(text) => {
+                  // Accept "," as decimal separator; allow one dot, max 2 decimals.
+                  const cleaned = text.replace(',', '.').replace(/[^0-9.]/g, '');
+                  const match = cleaned.match(/^\d*(\.\d{0,2})?/);
+                  const next = match ? match[0] : '';
+                  setAmountText(next);
+                  onChange(parseFloat(next) || 0);
+                }}
+                value={amountText}
               />
             )}
           />
@@ -241,7 +291,11 @@ const AddTransactionScreen: React.FC<AddTransactionScreenProps> = ({
             <LoadingSpinner size="small" color={COLORS.white} />
           ) : (
             <Text style={styles.submitButtonText}>
-              {selectedType === 'expense' ? 'Add Expense' : 'Add Income'}
+              {isEditing
+                ? 'Save Changes'
+                : selectedType === 'expense'
+                  ? 'Add Expense'
+                  : 'Add Income'}
             </Text>
           )}
         </TouchableOpacity>

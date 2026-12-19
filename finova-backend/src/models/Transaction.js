@@ -66,5 +66,18 @@ const transactionSchema = new mongoose.Schema(
 transactionSchema.index({ userId: 1, date: -1 });
 transactionSchema.index({ userId: 1, type: 1 });
 
+// Categories that can carry a spending budget.
+const EXPENSE_CATEGORIES = [
+  'Food',
+  'Transport',
+  'Shopping',
+  'Entertainment',
+  'Bills',
+  'Health',
+  'Education',
+  'Other',
+];
+
 module.exports = mongoose.model('Transaction', transactionSchema);
 module.exports.CATEGORIES = CATEGORIES;
+module.exports.EXPENSE_CATEGORIES = EXPENSE_CATEGORIES;
